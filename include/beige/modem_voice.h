@@ -1,5 +1,5 @@
 /*
- * 86Box-Next: the audio side of a voice modem (char_modem.c).
+ * Beige: the audio side of a voice modem (char_modem.c).
  *
  * The formats a voice modem's DTE speaks (Rockwell ADPCM, 8-bit linear),
  * the telephone line's own (G.711 mu-law at 8000 Hz, in frames on the
