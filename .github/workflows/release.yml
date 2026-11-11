@@ -1,0 +1,101 @@
+# Beige ISP release builds -- the only workflow, and it runs only when started
+# by hand.  Nothing builds on a push, a pull request or a schedule.
+#
+#   Windows x64: built on the owner's PC, a self-hosted runner (label
+#     beige-builder; tools/ci-release-windows.sh builds and tests).  The
+#     runner must be running (F:\Claude\Beige\Runner\start-runner.bat) or the
+#     job waits for it.
+#   macOS arm64: built on WarpBuild (billed per minute) only when the run is
+#     started with macos=true.
+#
+#   gh workflow run release.yml --ref release-N -f release=N [-f macos=true] [-f publish=true]
+#
+# With `publish` on, the packages go to a draft release on tag release-N (the
+# tag must already be pushed); publishing the draft stays a manual step.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release number (Beige ISP's version, e.g. 0.3.1)"
+        required: true
+      macos:
+        description: "Also build macOS arm64 on WarpBuild (billed)"
+        type: boolean
+        default: false
+      publish:
+        description: "Upload to a draft release on tag release-N"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  SLUG: Release-${{ inputs.release }}
+
+jobs:
+
+  windows:
+    name: Windows x64 (this PC)
+    runs-on: [self-hosted, Windows, X64, beige-builder]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build, test and package
+        shell: powershell
+        run: |
+          & 'C:\Program Files\Git\bin\bash.exe' -eo pipefail tools/ci-release-windows.sh 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v5
+        with:
+          name: windows-x64
+          path: beigeisp-Windows-*.zip
+
+  macos:
+    name: macOS arm64 (WarpBuild)
+    if: ${{ inputs.macos }}
+    runs-on: warp-macos-15-arm64-6x
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install cmake ninja pkgconf libslirp glib dylibbundler
+      - name: Build and package
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -- -k 0
+          mkdir -p dist/beigeisp
+          cp build/beigeisp dist/beigeisp/
+          dylibbundler -od -b -x dist/beigeisp/beigeisp -d dist/beigeisp/libs -p @executable_path/libs/
+          codesign --force --deep -s - dist/beigeisp/beigeisp dist/beigeisp/libs/*.dylib
+          cp COPYING dist/beigeisp/
+          cd dist && zip -r "../beigeisp-macOS-arm64-$SLUG.zip" beigeisp
+      - uses: actions/upload-artifact@v5
+        with:
+          name: macos-arm64
+          path: beigeisp-macOS-*.zip
+
+  release:
+    name: Draft release
+    needs: [windows, macos]
+    if: ${{ !cancelled() && inputs.publish && needs.windows.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
+    runs-on: [self-hosted, Windows, X64, beige-builder]
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Draft release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: release-${{ inputs.release }}
+        run: |
+          Get-ChildItem assets
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG --repo $env:GITHUB_REPOSITORY --draft --verify-tag `
+              --title "Beige ISP ${{ inputs.release }}" --notes "Beige ISP ${{ inputs.release }}"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release upload $env:TAG (Get-ChildItem assets).FullName --clobber --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

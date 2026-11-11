@@ -4,41 +4,41 @@
 # and the telephone exchange that Beige's modems dial over their TCP
 # line.  The `isp` library (the core) and `isp_web` (the page) stand alone,
 # so the tests link them on their own; the exchange speaks the modems' voice
-# frames (voice/modem_voice.c, a copy of Beige's src/char/modem_voice.c:
-# keep the two in step).
+# frames (voice/modem_voice.c, its own copy of Beige's codecs: a change to
+# the voice frames on either side must be made on both).
+#
+# A project of its own (BeigeEmu/Beige-ISP), independent of the emulator: it
+# neither needs nor builds anything of Beige's.
 #
 # On Windows it is a window, not a console: a log that minimizes to the
 # notification area (isp_ui_win.c).  Elsewhere it logs to the terminal
 # (isp_ui_term.c).
 #
-# libslirp by plain link flags rather than an imported target, so that a
-# project including this one (Beige, whose beigeisp/ it is) and
-# its tests see them too.
+# libslirp by plain link flags rather than an imported target, so that the
+# tests see them too.
 #
-# On its own:  cmake -S . -B build && cmake --build build
+#   cmake -S . -B build && cmake --build build
+#   (Windows release: tools/ci-release-windows.sh; tests: -DBUILD_TESTING=ON)
 #
 # Beige ISP's own version (not the emulator's): beigeisp_version.h has it
 # for the program, its log and its Windows version resource.  Keep
 # beigeisp.manifest's assemblyIdentity version in step by hand.
 set(BEIGEISP_VERSION 0.3.1)
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    cmake_minimum_required(VERSION 3.16)
-    project(beigeisp VERSION ${BEIGEISP_VERSION} LANGUAGES C)
-    set(CMAKE_C_STANDARD 11)
-    option(STATIC_BUILD "Link libslirp, glib and zlib statically" OFF)
-    option(BUILD_TESTING "Build the tests" OFF)
-    if(BUILD_TESTING)
-        enable_testing()
-    endif()
-    if(NOT CMAKE_BUILD_TYPE)
-        set(CMAKE_BUILD_TYPE Release)
-    endif()
-    if(NOT MSVC)
-        add_compile_options(-Wall)
-    endif()
-    include(GNUInstallDirs)
-    set(ISP_STANDALONE 1)
+cmake_minimum_required(VERSION 3.16)
+project(beigeisp VERSION ${BEIGEISP_VERSION} LANGUAGES C)
+set(CMAKE_C_STANDARD 11)
+option(STATIC_BUILD "Link libslirp, glib and zlib statically" OFF)
+option(BUILD_TESTING "Build the tests" OFF)
+if(BUILD_TESTING)
+    enable_testing()
 endif()
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+if(NOT MSVC)
+    add_compile_options(-Wall)
+endif()
+include(GNUInstallDirs)
 set(ISP_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 
 string(REPLACE "." ";" BEIGEISP_VERSION_PARTS ${BEIGEISP_VERSION})
@@ -151,9 +151,7 @@ if(STATIC_BUILD AND UNIX)
     target_link_options(beigeisp PRIVATE "-static")
 endif()
 
-if(ISP_STANDALONE)
-    install(TARGETS beigeisp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-endif()
+install(TARGETS beigeisp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

@@ -5,8 +5,8 @@ The virtual dial-up ISP and telephone exchange for
 dials in over its modem and gets PPP, an address, DNS and NAT to the
 Internet; modems on the "Telephone network" line get phone numbers and can
 call each other. It runs on its own: on the same PC as the emulator, or
-hosted somewhere others can dial. It is part of the Beige repository,
-in `beigeisp/`, and builds there with the emulator or on its own.
+hosted somewhere others can dial. It is a project of its own, independent
+of the emulator's repository: nothing here needs Beige to build or test.
 
 **No support, AI coded:** like the rest of Beige, this is written with
 AI help and comes as it is.
