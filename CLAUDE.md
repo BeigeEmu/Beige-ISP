@@ -2,12 +2,12 @@
 
 The virtual dial-up ISP and telephone exchange for Beige's emulated modems: a project of its own
 (BeigeEmu/Beige-ISP), independent of the emulator (BeigeEmu/Beige, checked out at
-`F:\Claude\Beige\Github`). It neither needs nor builds anything of Beige's, and Beige's tests do not use it.
+`Github\` beside this checkout). It neither needs nor builds anything of Beige's, and Beige's tests do not use it.
 The two meet only on the wire (the modems' TCP line and the exchange's `BEIGE-EXCHANGE 1`
 protocol, below).
 
-The owner's ground rules, `F:\Claude\Beige\Instructions\ground-rules.md`, take precedence over anything
-here. This checkout is `F:\Claude\Beige\Beige-ISP`.
+The owner's ground rules, `Instructions\ground-rules.md` in the workspace, take precedence over anything
+here. The workspace is the folder above this checkout.
 
 ## Building
 
