@@ -56,7 +56,7 @@ in its log; from then on everyone logs in. The super admin adds **admins**
 - **Linux**: a static binary, no libraries needed:
   `./beigeisp --help`.
 - **macOS**: `beigeisp` with its libraries beside it, Apple Silicon or
-  Intel (built by this repository's `build` workflow).
+  Intel (Apple Silicon is built by this repository's `Release` workflow).
 - **Docker** (`xeon3d/beige-isp`, amd64 and arm64):
 
   ```sh

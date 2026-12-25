@@ -1,7 +1,6 @@
 #!/bin/sh
-# Beige ISP: the Windows x64 release build, run by release.yml on the owner's
-# PC (a self-hosted GitHub Actions runner, label beige-builder) from the
-# workflow's checkout -- or by hand from a clean checkout.
+# Beige ISP: the Windows x64 release build, run by release.yml on GitHub's
+# runner from the workflow's checkout -- or by hand from a clean checkout.
 #
 #   SLUG=Release-<N> tools/ci-release-windows.sh [jobs]
 #

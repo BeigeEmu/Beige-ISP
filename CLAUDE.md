@@ -15,7 +15,7 @@ Windows (MSYS2 UCRT64, Git Bash):
 `PATH=/c/msys64/ucrt64/bin:$PATH cmake -S . -B build -G Ninja -DSTATIC_BUILD=ON -DBUILD_TESTING=ON && cmake --build build -j 3`,
 then `ctest --test-dir build` (Isp.*). A release: tag `release-N` and `vN`, push them (only when
 the owner says so), then
-`gh workflow run release.yml --ref release-N -f release=N -f publish=true [-f macos=true]`.
+`gh workflow run release.yml --ref release-N -f release=N -f publish=true [-f platforms="windows linux macos"]`.
 
 ## What it is
 
@@ -90,8 +90,8 @@ the owner says so), then
   `cmake -S . -B build` (Linux, macOS, Windows/MSYS2), its `Dockerfile` (context: the repository;
   Alpine, libslirp built static, tests run, a static musl `--target linux-binary` too; image
   `xeon3d/beige-isp`, amd64+arm64); `.github/workflows/release.yml` (run by hand
-  only) builds Windows x64 on the owner's PC (self-hosted runner, label `beige-builder`) and macOS
-  arm64 on WarpBuild only with `macos=true`. WSL's Ubuntu
+  only) builds and tests Windows x64, Linux x86_64 (the `linux-binary` target) and macOS arm64 on GitHub's own
+  runners (since 2026-12-25; no self-hosted runner and no WarpBuild: the repository is public). WSL's Ubuntu
   has docker, pppd and the build deps; root via `wsl -u root`. Tests: `tests/` (framing,
   PPP automaton, sessions and controls through libslirp to host sockets, every auth method end to
   end (`test_auth`); `crypto_test.c` RFC vectors; `comp_test.c` every codec with itself, lossy too;

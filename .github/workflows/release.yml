@@ -1,14 +1,16 @@
 # Beige ISP release builds -- the only workflow, and it runs only when started
 # by hand.  Nothing builds on a push, a pull request or a schedule.
 #
-#   Windows x64: built on the owner's PC, a self-hosted runner (label
-#     beige-builder; tools/ci-release-windows.sh builds and tests).  The
-#     runner must be running (F:\Claude\Beige\Runner\start-runner.bat) or the
-#     job waits for it.
-#   macOS arm64: built on WarpBuild (billed per minute) only when the run is
-#     started with macos=true.
+# Everything runs on GitHub's own runners: a public repository must not have
+# self-hosted ones (a pull request from anyone could run code on them).
 #
-#   gh workflow run release.yml --ref release-N -f release=N [-f macos=true] [-f publish=true]
+#   Windows x64:  one static beigeisp.exe (tools/ci-release-windows.sh)
+#   Linux x86_64: one static binary, any distribution (Dockerfile, linux-binary)
+#   macOS arm64:  beigeisp with its libraries beside it, ad-hoc signed
+#
+# Each job runs the tests before it packages.
+#
+#   gh workflow run release.yml --ref release-N -f release=N [-f platforms="windows linux"] [-f publish=true]
 #
 # With `publish` on, the packages go to a draft release on tag release-N (the
 # tag must already be pushed); publishing the draft stays a manual step.
@@ -20,17 +22,16 @@ on:
       release:
         description: "Release number (Beige ISP's version, e.g. 0.3.1)"
         required: true
-      macos:
-        description: "Also build macOS arm64 on WarpBuild (billed)"
-        type: boolean
-        default: false
+      platforms:
+        description: "What to build"
+        default: "windows linux macos"
       publish:
         description: "Upload to a draft release on tag release-N"
         type: boolean
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   SLUG: Release-${{ inputs.release }}
@@ -38,67 +39,107 @@ env:
 jobs:
 
   windows:
-    name: Windows x64 (this PC)
-    runs-on: [self-hosted, Windows, X64, beige-builder]
+    name: Windows x64
+    if: ${{ contains(inputs.platforms, 'windows') }}
+    runs-on: windows-2025
+    timeout-minutes: 45
     steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          release: false  # the image's own C:\msys64, where the script looks
+          msystem: UCRT64
+          update: true
+          pacboy: gcc:p cmake:p ninja:p pkgconf:p libslirp:p glib2:p zlib:p
       - uses: actions/checkout@v5
       - name: Build, test and package
-        shell: powershell
-        run: |
-          & 'C:\Program Files\Git\bin\bash.exe' -eo pipefail tools/ci-release-windows.sh 3
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: bash
+        run: tools/ci-release-windows.sh "$(nproc)"
       - uses: actions/upload-artifact@v5
         with:
           name: windows-x64
           path: beigeisp-Windows-*.zip
+          if-no-files-found: error
+          retention-days: 7
 
-  macos:
-    name: macOS arm64 (WarpBuild)
-    if: ${{ inputs.macos }}
-    runs-on: warp-macos-15-arm64-6x
+  linux:
+    name: Linux x86_64
+    if: ${{ contains(inputs.platforms, 'linux') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-      - run: brew install cmake ninja pkgconf libslirp glib dylibbundler
-      - name: Build and package
+      - name: Build, test and package
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -- -k 0
+          mkdir -p dist/beigeisp
+          docker build --target linux-binary --output dist/beigeisp .
+          dist/beigeisp/beigeisp --help >/dev/null
+          cp COPYING dist/beigeisp/
+          tar -C dist -czf "beigeisp-Linux-x86_64-$SLUG.tar.gz" beigeisp
+      - uses: actions/upload-artifact@v5
+        with:
+          name: linux-x86_64
+          path: beigeisp-Linux-*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS arm64
+    if: ${{ contains(inputs.platforms, 'macos') }}
+    runs-on: macos-15  # Apple Silicon
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install ninja pkgconf libslirp glib dylibbundler
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - name: Package
+        run: |
           mkdir -p dist/beigeisp
           cp build/beigeisp dist/beigeisp/
           dylibbundler -od -b -x dist/beigeisp/beigeisp -d dist/beigeisp/libs -p @executable_path/libs/
-          codesign --force --deep -s - dist/beigeisp/beigeisp dist/beigeisp/libs/*.dylib
+          codesign --force --deep -s - dist/beigeisp/libs/*.dylib dist/beigeisp/beigeisp
+          if otool -L dist/beigeisp/beigeisp dist/beigeisp/libs/*.dylib | grep -E '^\s+/(opt/homebrew|usr/local)/'; then
+            echo "the package still needs Homebrew's libraries" >&2
+            exit 1
+          fi
+          dist/beigeisp/beigeisp --help >/dev/null
           cp COPYING dist/beigeisp/
           cd dist && zip -r "../beigeisp-macOS-arm64-$SLUG.zip" beigeisp
       - uses: actions/upload-artifact@v5
         with:
           name: macos-arm64
           path: beigeisp-macOS-*.zip
+          if-no-files-found: error
+          retention-days: 7
 
   release:
     name: Draft release
-    needs: [windows, macos]
-    if: ${{ !cancelled() && inputs.publish && needs.windows.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
-    runs-on: [self-hosted, Windows, X64, beige-builder]
+    needs: [windows, linux, macos]
+    # A platform left out of `platforms` is skipped; none may have failed.
+    if: ${{ !cancelled() && inputs.publish && !contains(needs.*.result, 'failure') && contains(needs.*.result, 'success') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v5
         with:
           path: assets
           merge-multiple: true
       - name: Draft release
-        shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE: ${{ inputs.release }}
           TAG: release-${{ inputs.release }}
         run: |
-          # Windows PowerShell stops on a native command's stderr under the
-          # runner's 'Stop'; gh's "release not found" is expected here.
-          $ErrorActionPreference = 'Continue'
-          Get-ChildItem assets
-          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY 2>&1 | Out-Null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $env:TAG --repo $env:GITHUB_REPOSITORY --draft --verify-tag `
-              --title "Beige ISP ${{ inputs.release }}" --notes "Beige ISP ${{ inputs.release }}"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          gh release upload $env:TAG (Get-ChildItem assets).FullName --clobber --repo $env:GITHUB_REPOSITORY
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ls -l assets
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag \
+              --title "Beige ISP $RELEASE" --notes "Beige ISP $RELEASE"
+          # Only ever into a draft: a published release's files stay as they are.
+          [ "$(gh release view "$TAG" --json isDraft -q .isDraft)" = true ] ||
+            { echo "$TAG is already published" >&2; exit 1; }
+          gh release upload "$TAG" assets/* --clobber
